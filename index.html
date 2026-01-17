@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DNA Lab Mini Game</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body{margin:0;font-family:system-ui;background:#0b1220;color:#e9f0ff}
+    header{padding:12px 14px;border-bottom:1px solid #1f2a44;background:#101a30;position:sticky;top:0;z-index:10}
+    .wrap{max-width:900px;margin:0 auto;padding:14px}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .tabs button{border:1px solid #1f2a44;background:#0b1326;color:#e9f0ff;padding:10px 12px;border-radius:10px;cursor:pointer;font-weight:900}
+    .tabs button.active{border-color:#67e8f9;box-shadow:0 0 0 2px rgba(103,232,249,.15) inset}
+    .card{border:1px solid #1f2a44;border-radius:14px;padding:12px;background:#101a30;margin-top:12px}
+    button{border:1px solid rgba(103,232,249,.35);background:rgba(103,232,249,.08);color:#e9f0ff;padding:10px 12px;border-radius:10px;cursor:pointer;font-weight:1000}
+    button.secondary{border-color:rgba(167,139,250,.35);background:rgba(167,139,250,.08)}
+    button.good{border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.10)}
+    button.danger{border-color:rgba(251,113,133,.45);background:rgba(251,113,133,.10)}
+    button:disabled{opacity:.45;cursor:not-allowed}
+    select{background:#0b1326;color:#e9f0ff;border:1px solid #1f2a44;border-radius:10px;padding:10px;font-size:16px}
+    .msg{margin-top:10px;padding:10px;border:1px solid #1f2a44;border-radius:12px;background:rgba(255,255,255,.03);white-space:pre-wrap}
+    .msg.win{border-color:rgba(52,211,153,.55);background:rgba(52,211,153,.10)}
+    .score{font-size:26px;font-weight:1100}
+    .muted{color:#90a4c3;font-size:13px;line-height:1.6}
+    .split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    @media(max-width:700px){.split{grid-template-columns:1fr}}
+  </style>
+</head>
+
+<body>
+<header>
+  <div class="wrap row" style="justify-content:space-between">
+    <div><b>🧬 DNA Lab Mini Game</b></div>
+    <div class="muted">กติกา: ทีมไหนถึง <b>50 คะแนน</b> ก่อน = ชนะ</div>
+  </div>
+</header>
+
+<div class="wrap">
+  <!-- Tabs (เหลือ 2 ด่าน) -->
+  <div class="tabs row">
+    <button id="tabPCR" class="active" type="button" onclick="setMode('pcr')">ด่าน 1: PCR</button>
+    <button id="tabSEQ" type="button" onclick="setMode('seq')">ด่าน 2: Sequencing</button>
+  </div>
+
+  <!-- Scoreboard A/B -->
+  <div class="card split">
+    <div>
+      <div><b>ทีม A</b></div>
+      <div class="score" id="scoreA">0</div>
+      <div class="row">
+        <button class="good" id="addA" type="button" onclick="addScore('A')">+ คะแนน</button>
+        <button class="danger" id="subA" type="button" onclick="subScore('A')">- คะแนน</button>
+      </div>
+    </div>
+    <div>
+      <div><b>ทีม B</b></div>
+      <div class="score" id="scoreB">0</div>
+      <div class="row">
+        <button class="good" id="addB" type="button" onclick="addScore('B')">+ คะแนน</button>
+        <button class="danger" id="subB" type="button" onclick="subScore('B')">- คะแนน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="card row">
+    <label class="muted">คะแนนต่อข้อ</label>
+    <select id="points">
+      <option value="5">5</option>
+      <option value="10" selected>10</option>
+      <option value="15">15</option>
+      <option value="20">20</option>
+    </select>
+
+    <button class="secondary" id="newQ" type="button" onclick="newQuestion()">สุ่มโจทย์</button>
+    <button id="showAns" type="button" onclick="showAnswer()">เฉลย</button>
+    <button class="danger" id="reset" type="button" onclick="resetAll()">รีเซ็ต</button>
+  </div>
+
+  <!-- Game -->
+  <div class="card">
+    <div><b id="title">ด่าน 1: PCR</b></div>
+    <div class="muted" id="desc">สูตรง่าย: copies = start × 2^cycles</div>
+
+    <div class="msg" id="qBox">กด “สุ่มโจทย์” เพื่อเริ่ม</div>
+    <div class="msg" id="aBox" style="display:none"></div>
+
+    <div class="muted" id="bankInfo" style="margin-top:10px;"></div>
+    <div class="msg win" id="winBox" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+  console.log("DNA AB game (No Gel) loaded");
+
+  // ---------- state ----------
+  const WIN_SCORE = 50;
+  let mode = "pcr";
+  let scoreA = 0, scoreB = 0;
+  let current = null;
+  let gameOver = false;
+
+  // bank + non-repeating
+  let banks = { pcr: [], seq: [] };
+  let used  = { pcr: [], seq: [] };
+
+  // ---------- helpers ----------
+  const $ = (id)=>document.getElementById(id);
+  const rndi = (a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+  const pick = (arr)=>arr[rndi(0,arr.length-1)];
+  const shuffle = (arr)=>{for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];}return arr;};
+  const fmt = (n)=>{ if(n>=1e9)return(n/1e9).toFixed(2)+"B"; if(n>=1e6)return(n/1e6).toFixed(2)+"M"; if(n>=1e3)return(n/1e3).toFixed(2)+"K"; return Math.round(n).toString(); };
+  const compBase = (b)=>({A:"T",T:"A",C:"G",G:"C"}[b]||"?");
+  const compSeq = (s)=>s.toUpperCase().split("").map(compBase).join("");
+  const rev = (s)=>s.split("").reverse().join("");
+  const revComp = (s)=>rev(compSeq(s));
+  function pts(){ return parseInt($("points").value,10); }
+
+  function setButtonsEnabled(enabled){
+    $("newQ").disabled = !enabled;
+    $("showAns").disabled = !enabled;
+    $("addA").disabled = !enabled;
+    $("subA").disabled = !enabled;
+    $("addB").disabled = !enabled;
+    $("subB").disabled = !enabled;
+    // tabs ก็ให้กดได้ (จะปิดก็ได้) แต่ปกติให้ดูโจทย์ได้เฉยๆ
+    // $("tabPCR").disabled = !enabled;
+    // $("tabSEQ").disabled = !enabled;
+  }
+
+  function showWinner(team){
+    gameOver = true;
+    setButtonsEnabled(false);
+    $("winBox").style.display = "";
+    $("winBox").textContent =
+`🏆 ทีม ${team} ชนะแล้ว!
+ทีม ${team} ถึง ${WIN_SCORE} คะแนนก่อน 🎉
+
+กด “รีเซ็ต” เพื่อเริ่มเกมใหม่`;
+  }
+
+  function checkWin(){
+    if(gameOver) return;
+    if(scoreA >= WIN_SCORE) showWinner("A");
+    else if(scoreB >= WIN_SCORE) showWinner("B");
+  }
+
+  // ---------- build lots of questions ----------
+  function buildBanks(){
+    banks.pcr=[]; banks.seq=[];
+    used.pcr=[]; used.seq=[];
+
+    // PCR: 80+ (compute / find cycles / mcq)
+    const starts=[1,2,5,10,20,50,100];
+    const cyclesList=[8,10,12,15,18,20,22,25,28,30];
+
+    for(let i=0;i<45;i++){
+      const start=pick(starts), cycles=pick(cyclesList);
+      const copies=start*Math.pow(2,cycles);
+      banks.pcr.push({
+        q:`PCR (คำนวณ copies)\nStart = ${start}\nCycles = ${cycles}\nถาม: ได้กี่ copies (ประมาณ)?`,
+        a:`เฉลย:\ncopies = start × 2^cycles\n= ${start} × 2^${cycles}\n= ${fmt(copies)} copies (ประมาณ)`
+      });
+    }
+    for(let i=0;i<25;i++){
+      const start=pick([1,2,5,10,20,50]);
+      const cycles=pick([10,12,15,18,20,25,28]);
+      const target=start*Math.pow(2,cycles);
+      banks.pcr.push({
+        q:`PCR (หาจำนวนรอบ)\nStart = ${start}\nต้องการ ~ ${fmt(target)} copies\nถาม: ต้องทำกี่ cycles?`,
+        a:`เฉลย:\ncycles = ${cycles}`
+      });
+    }
+    for(let i=0;i<20;i++){
+      const start=pick([2,5,10,20,50]);
+      const cycles=pick([10,12,15,18,20]);
+      const correct=start*Math.pow(2,cycles);
+      const choices=shuffle([correct, Math.round(correct/2), Math.round(correct*2), Math.round(correct*4)]).map(fmt);
+      const ansIndex=choices.indexOf(fmt(correct))+1;
+      banks.pcr.push({
+        q:`PCR (เลือกคำตอบ)\nStart=${start}, Cycles=${cycles}\nข้อใดใกล้เคียงที่สุด?\n1) ${choices[0]}\n2) ${choices[1]}\n3) ${choices[2]}\n4) ${choices[3]}`,
+        a:`เฉลย: ข้อ ${ansIndex}\nคำตอบ ~ ${fmt(correct)} copies`
+      });
+    }
+
+    // SEQ: 85+ (complement + reverse complement)
+    const bases=["A","C","G","T"];
+    function randDNA(len){ let s=""; for(let i=0;i<len;i++) s+=pick(bases); return s; }
+
+    for(let i=0;i<50;i++){
+      const t=randDNA(pick([8,10,12,14]));
+      banks.seq.push({
+        q:`Sequencing (Complement)\nTemplate (5'→3') = ${t}\nถาม: Complement (3'→5') คืออะไร?`,
+        a:`เฉลย:\n${compSeq(t)}\n(คู่เบส A↔T, C↔G)`
+      });
+    }
+    for(let i=0;i<35;i++){
+      const t=randDNA(pick([8,10,12]));
+      banks.seq.push({
+        q:`Sequencing (Reverse Complement)\nTemplate (5'→3') = ${t}\nถาม: Reverse complement (5'→3') คืออะไร?`,
+        a:`เฉลย:\n${revComp(t)}\nวิธีคิด: complement แล้วกลับด้าน`
+      });
+    }
+
+    shuffle(banks.pcr); shuffle(banks.seq);
+  }
+
+  function bankInfo(){
+    const rem = banks[mode].length - used[mode].length;
+    return `คลังโจทย์ด่านนี้: เหลือ ${rem} / ${banks[mode].length} ข้อ (สุ่มไม่ซ้ำจนกว่าจะหมดรอบ)`;
+  }
+
+  // ---------- UI ----------
+  window.setMode = function(m){
+    mode = m;
+    $("tabPCR").classList.toggle("active", m==="pcr");
+    $("tabSEQ").classList.toggle("active", m==="seq");
+
+    if(m==="pcr"){
+      $("title").textContent="ด่าน 1: PCR";
+      $("desc").textContent="สูตรง่าย: copies = start × 2^cycles";
+    }
+    if(m==="seq"){
+      $("title").textContent="ด่าน 2: Sequencing";
+      $("desc").textContent="คู่เบส: A↔T, C↔G (บางข้อเป็น reverse complement)";
+    }
+
+    current = null;
+    $("qBox").textContent = "กด “สุ่มโจทย์” เพื่อเริ่ม";
+    $("aBox").style.display = "none";
+    $("bankInfo").textContent = bankInfo();
+  };
+
+  // ---------- game logic ----------
+  window.newQuestion = function(){
+    if(gameOver) return;
+
+    $("aBox").style.display = "none";
+    $("aBox").textContent = "";
+
+    if(used[mode].length >= banks[mode].length) used[mode]=[];
+
+    let idx = 0;
+    while(used[mode].includes(idx) && idx < banks[mode].length) idx++;
+    if(idx >= banks[mode].length){ used[mode]=[0]; idx=0; }
+    else used[mode].push(idx);
+
+    current = banks[mode][idx];
+    $("qBox").textContent = current.q;
+    $("bankInfo").textContent = bankInfo();
+  };
+
+  window.showAnswer = function(){
+    if(!current) return;
+    $("aBox").style.display = "";
+    $("aBox").className = "msg";
+    $("aBox").textContent = current.a;
+  };
+
+  // ---------- scoring ----------
+  window.addScore = function(team){
+    if(gameOver) return;
+    if(team==="A") scoreA += pts();
+    else scoreB += pts();
+
+    $("scoreA").textContent = scoreA;
+    $("scoreB").textContent = scoreB;
+
+    checkWin();
+  };
+
+  window.subScore = function(team){
+    if(gameOver) return;
+    if(team==="A") scoreA -= pts();
+    else scoreB -= pts();
+
+    $("scoreA").textContent = scoreA;
+    $("scoreB").textContent = scoreB;
+  };
+
+  window.resetAll = function(){
+    scoreA = 0; scoreB = 0;
+    used.pcr=[]; used.seq=[];
+    $("scoreA").textContent = scoreA;
+    $("scoreB").textContent = scoreB;
+
+    current = null;
+    gameOver = false;
+
+    $("winBox").style.display = "none";
+    $("qBox").textContent = "กด “สุ่มโจทย์” เพื่อเริ่ม";
+    $("aBox").style.display = "none";
+    $("bankInfo").textContent = bankInfo();
+    setButtonsEnabled(true);
+  };
+
+  // init
+  buildBanks();
+  $("bankInfo").textContent = bankInfo();
+  setButtonsEnabled(true);
+</script>
+</body>
+</html>
